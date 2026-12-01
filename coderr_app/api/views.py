@@ -7,7 +7,7 @@ from rest_framework.views import APIView
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from django.db.models import Min
+from django.db.models import Q, Min
 from django.contrib.auth import authenticate
 from .filters import OfferFilter
 from .pagination import OfferPagination
@@ -231,7 +231,10 @@ class OrderViewSet(
     serializer_class = OrderSerializer
 
     def get_queryset(self):
-        return Order.objects.select_related("customer_user__user", "business_user__user").order_by(
+        return Order.objects.filter(
+            Q(customer_user__user=self.request.user)
+            | Q(business_user__user=self.request.user)
+        ).select_related("customer_user__user", "business_user__user").order_by(
             "-created_at",
             "-pk",
         )
@@ -268,3 +271,21 @@ class OrderViewSet(
         )
         serializer = self.get_serializer(order)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    def partial_update(self, request, pk=None, *args, **kwargs):
+        try:
+            order = Order.objects.get(pk=pk)
+        except Order.DoesNotExist:
+            return Response({"detail": "Order not found"}, status=status.HTTP_404_NOT_FOUND)
+
+        if order.business_user.user != request.user:
+            return Response(
+                {"error": "Only the business user of this order can update it"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        serializer = self.get_serializer(
+            order, data={"status": request.data.get("status")}, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
