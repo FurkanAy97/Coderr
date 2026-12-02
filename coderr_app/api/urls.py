@@ -31,4 +31,6 @@ urlpatterns = [
         views.ProfileView.as_view({"get": "customer"}),
         name="profiles-customer",
     ),
+    path("order-count/<int:pk>/", views.OrderCountView.as_view(), name="order-count"),
 ]
+

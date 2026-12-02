@@ -512,6 +512,68 @@ class OrderCreateTests(APITestCase):
 		self.assertFalse(Order.objects.exists())
 
 
+class OrderUpdateTests(APITestCase):
+	def setUp(self):
+		self.customer = User.objects.create_user(username="order_customer")
+		customer_profile = UserProfile.objects.create(user=self.customer, user_type="customer")
+		self.business = User.objects.create_user(username="order_business")
+		business_profile = UserProfile.objects.create(user=self.business, user_type="business")
+		self.other_user = User.objects.create_user(username="other_customer")
+		UserProfile.objects.create(user=self.other_user, user_type="customer")
+		self.order = Order.objects.create(
+			customer_user=customer_profile,
+			business_user=business_profile,
+			title="Basic package",
+			revisions=2,
+			delivery_time_in_days=5,
+			price=Decimal("125.50"),
+			features=["Logo"],
+			offer_type="basic",
+		)
+		self.url = reverse("orders-detail", kwargs={"pk": self.order.pk})
+
+	def test_business_user_updates_status_only(self):
+		self.client.force_authenticate(user=self.business)
+		response = self.client.patch(
+			self.url, {"status": "completed", "title": "Changed"}, format="json"
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, "completed")
+		self.assertEqual(self.order.title, "Basic package")
+
+	def test_customer_cannot_update_order(self):
+		self.client.force_authenticate(user=self.customer)
+		response = self.client.patch(self.url, {"status": "completed"}, format="json")
+
+		self.assertEqual(response.status_code, 403)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, "in_progress")
+
+	def test_missing_or_unrelated_order_returns_404(self):
+		self.client.force_authenticate(user=self.other_user)
+		for url in [
+			self.url,
+			reverse("orders-detail", kwargs={"pk": self.order.pk + 1}),
+		]:
+			with self.subTest(url=url):
+				response = self.client.patch(url, {"status": "completed"}, format="json")
+				self.assertEqual(response.status_code, 404)
+				self.assertEqual(str(response.data["detail"]), "No Order matches the given query.")
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, "in_progress")
+
+	def test_business_user_cannot_set_invalid_status(self):
+		self.client.force_authenticate(user=self.business)
+		response = self.client.patch(self.url, {"status": "invalid"}, format="json")
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("status", response.data)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, "in_progress")
+
+
 class ProfileViewTests(APITestCase):
 	def setUp(self):
 		self.user = User.objects.create_user(

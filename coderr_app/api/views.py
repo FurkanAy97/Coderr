@@ -221,13 +221,12 @@ class OrderViewSet(
     mixins.RetrieveModelMixin,
     mixins.CreateModelMixin,
     mixins.UpdateModelMixin,
-    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
     throttle_classes = []
-    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+    http_method_names = ["get", "post", "patch", "head", "options"]
     serializer_class = OrderSerializer
 
     def get_queryset(self):
@@ -276,7 +275,10 @@ class OrderViewSet(
         try:
             order = Order.objects.get(pk=pk)
         except Order.DoesNotExist:
-            return Response({"detail": "Order not found"}, status=status.HTTP_404_NOT_FOUND)
+            return Response(
+                {"detail": "Order not found"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
 
         if order.business_user.user != request.user:
             return Response(
@@ -289,3 +291,23 @@ class OrderViewSet(
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
+
+
+class OrderCountView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+    
+    def get(self, request, pk=None):
+        
+        orders_of_user = Order.objects.filter(business_user__user__id=pk)
+
+        order_count = orders_of_user.count()
+        
+        #return 404 if count is 0
+        if order_count == 0:
+            return Response(
+                {"error": "No orders found for this user"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        
+        return Response({"order_count": order_count})
