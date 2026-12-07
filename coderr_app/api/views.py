@@ -21,8 +21,9 @@ from .serializer import (
     OrderSerializer,
     RegistrationSerializer,
     LoginSerializer,
+    ReviewSerializer,
 )
-from coderr_app.models import Offer, OfferDetail, Order, UserProfile
+from coderr_app.models import Offer, OfferDetail, Order, Review, UserProfile
 
 
 class RegistrationView(APIView):
@@ -317,3 +318,11 @@ class CompletedOrderCountView(APIView):
             status="completed",
         ).count()
         return Response({"completed_order_count": order_count})
+    
+class ReviewViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+    serializer_class = ReviewSerializer
+    http_method_names = ["get", "post"]
+    queryset = Review.objects.all()
+    

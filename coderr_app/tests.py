@@ -7,8 +7,41 @@ from django.urls import reverse
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from coderr_app.api.serializer import OfferSerializer
+from coderr_app.api.serializer import OfferSerializer, ReviewSerializer
 from coderr_app.models import Offer, OfferDetail, Order, UserProfile
+
+
+class ReviewSerializerTests(APITestCase):
+	def setUp(self):
+		self.reviewer = User.objects.create_user(username="reviewer")
+		self.business = User.objects.create_user(username="review_business")
+		UserProfile.objects.create(user=self.business, user_type="business")
+		self.customer = User.objects.create_user(username="review_customer")
+		UserProfile.objects.create(user=self.customer, user_type="customer")
+		self.no_profile = User.objects.create_user(username="review_no_profile")
+
+	def serializer_for(self, user):
+		return ReviewSerializer(data={
+			"business_user": user.pk,
+			"reviewer": self.reviewer.pk,
+			"rating": 5,
+			"description": "Great work",
+		})
+
+	def test_accepts_business_user(self):
+		serializer = self.serializer_for(self.business)
+		self.assertTrue(serializer.is_valid(), serializer.errors)
+		self.assertEqual(serializer.save().business_user, self.business)
+
+	def test_rejects_customer_and_user_without_profile(self):
+		for user in (self.customer, self.no_profile):
+			with self.subTest(user=user):
+				serializer = self.serializer_for(user)
+				self.assertFalse(serializer.is_valid())
+				self.assertEqual(
+					str(serializer.errors["business_user"][0]),
+					"only business users are allowed.",
+				)
 
 
 class OfferSerializerTests(APITestCase):

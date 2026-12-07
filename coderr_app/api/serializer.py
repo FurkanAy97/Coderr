@@ -2,7 +2,7 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from rest_framework import serializers
 
-from coderr_app.models import Offer, OfferDetail, Order, UserProfile
+from coderr_app.models import Offer, OfferDetail, Order, Review, UserProfile
 
 
 class RegistrationSerializer(serializers.Serializer):
@@ -76,7 +76,8 @@ class LoginSerializer(serializers.Serializer):
 
 class OfferDetailSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False)
-    price = serializers.DecimalField(max_digits=10, decimal_places=2, coerce_to_string=False)
+    price = serializers.DecimalField(
+        max_digits=10, decimal_places=2, coerce_to_string=False)
 
     class Meta:
         model = OfferDetail
@@ -260,12 +261,32 @@ class OrderCreateSerializer(serializers.Serializer):
 
 
 class OrderSerializer(serializers.ModelSerializer):
-    
-    customer_user = serializers.IntegerField(source="customer_user.user_id", read_only=True)
-    business_user = serializers.IntegerField(source="business_user.user_id", read_only=True)
+
+    customer_user = serializers.IntegerField(
+        source="customer_user.user_id", read_only=True)
+    business_user = serializers.IntegerField(
+        source="business_user.user_id", read_only=True)
+
     class Meta:
         model = Order
         fields = "__all__"
-        
+
+
 class OrderCountSerializer(serializers.Serializer):
-        order_count = serializers.IntegerField()
+    order_count = serializers.IntegerField()
+
+
+class ReviewSerializer(serializers.ModelSerializer):
+
+    def validate_business_user(self, value):
+        profile = getattr(value, "profile", None)
+        if profile is None or profile.user_type != "business":
+            raise serializers.ValidationError(
+                "only business users are allowed.")
+        return value
+
+    class Meta:
+        model = Review
+        fields = ["id", "business_user", "reviewer", "rating",
+                  "description", "created_at", "updated_at"]
+        read_only_fields = ["id", "reviewer", "created_at", "updated_at"]

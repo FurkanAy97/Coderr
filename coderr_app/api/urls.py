@@ -8,6 +8,7 @@ router = DefaultRouter()
 router.register(r"offers", views.OfferViewSet, basename="offers")
 router.register(r"offerdetails", views.OfferDetailViewSet, basename="offerdetails")
 router.register(r"orders", views.OrderViewSet, basename="orders")
+router.register(r"reviews", views.ReviewViewSet, basename="reviews")
 
 
 urlpatterns = [
