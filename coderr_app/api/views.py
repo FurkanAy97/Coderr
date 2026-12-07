@@ -326,3 +326,10 @@ class ReviewViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, viewsets.Gen
     http_method_names = ["get", "post"]
     queryset = Review.objects.all()
     
+    def get_queryset(self):
+        user = self.request.user
+        profile = getattr(user, "profile", None)
+        if profile and profile.user_type == "business":
+            return Review.objects.filter(business_user.business_reviews=profile)
+        return Review.objects.none()
+    
