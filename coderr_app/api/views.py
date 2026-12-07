@@ -9,6 +9,7 @@ from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from django.db.models import Q, Min
 from django.contrib.auth import authenticate
+from django.shortcuts import get_object_or_404
 from .filters import OfferFilter
 from .pagination import OfferPagination
 from .permissions import IsBusinessProfile, OfferPermission
@@ -276,7 +277,7 @@ class OrderViewSet(
             order = Order.objects.get(pk=pk)
         except Order.DoesNotExist:
             return Response(
-                {"detail": "Order not found"},
+                {"error": "Order not found"},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
@@ -296,18 +297,23 @@ class OrderViewSet(
 class OrderCountView(APIView):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
-    
-    def get(self, request, pk=None):
-        
-        orders_of_user = Order.objects.filter(business_user__user__id=pk)
 
-        order_count = orders_of_user.count()
-        
-        #return 404 if count is 0
-        if order_count == 0:
-            return Response(
-                {"error": "No orders found for this user"},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        
+    def get(self, request, pk=None):
+        business_profile = get_object_or_404(UserProfile, user_id=pk, user_type="business")
+        order_count = Order.objects.filter(
+            business_user=business_profile,
+            status="in_progress",
+        ).count()
         return Response({"order_count": order_count})
+    
+class CompletedOrderCountView(APIView):
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk=None):
+        business_profile = get_object_or_404(UserProfile, user_id=pk, user_type="business")
+        order_count = Order.objects.filter(
+            business_user=business_profile,
+            status="completed",
+        ).count()
+        return Response({"completed_order_count": order_count})

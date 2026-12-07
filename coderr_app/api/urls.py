@@ -32,5 +32,6 @@ urlpatterns = [
         name="profiles-customer",
     ),
     path("order-count/<int:pk>/", views.OrderCountView.as_view(), name="order-count"),
+    path("completed-order-count/<int:pk>/", views.CompletedOrderCountView.as_view(), name="completed-order-count"),
 ]
 

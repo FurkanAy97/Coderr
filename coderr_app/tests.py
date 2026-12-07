@@ -1,6 +1,8 @@
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
@@ -572,6 +574,73 @@ class OrderUpdateTests(APITestCase):
 		self.assertIn("status", response.data)
 		self.order.refresh_from_db()
 		self.assertEqual(self.order.status, "in_progress")
+
+
+class OrderCountViewTests(APITestCase):
+	def setUp(self):
+		self.customer = User.objects.create_user(username="count_customer")
+		self.customer_profile = UserProfile.objects.create(user=self.customer, user_type="customer")
+		self.business = User.objects.create_user(username="count_business")
+		self.business_profile = UserProfile.objects.create(user=self.business, user_type="business")
+		self.other_business = User.objects.create_user(username="other_business")
+		self.other_profile = UserProfile.objects.create(user=self.other_business, user_type="business")
+		self.url = reverse("order-count", kwargs={"pk": self.business.pk})
+
+	def create_order(self, business_profile, order_status):
+		return Order.objects.create(
+			customer_user=self.customer_profile,
+			business_user=business_profile,
+			title="Basic package",
+			revisions=2,
+			delivery_time_in_days=5,
+			price=Decimal("125.50"),
+			features=["Logo"],
+			offer_type="basic",
+			status=order_status,
+		)
+
+	def test_requires_authentication(self):
+		self.assertEqual(self.client.get(self.url).status_code, 401)
+
+	def test_counts_only_in_progress_orders_for_business_user(self):
+		self.client.force_authenticate(user=self.customer)
+		self.create_order(self.business_profile, "in_progress")
+		self.create_order(self.business_profile, "in_progress")
+		self.create_order(self.business_profile, "completed")
+		self.create_order(self.business_profile, "cancelled")
+		self.create_order(self.other_profile, "in_progress")
+
+		response = self.client.get(self.url)
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data, {"order_count": 2})
+
+	def test_business_without_in_progress_orders_returns_zero(self):
+		self.client.force_authenticate(user=self.customer)
+		response = self.client.get(self.url)
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data, {"order_count": 0})
+
+		self.create_order(self.business_profile, "completed")
+		response = self.client.get(self.url)
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data, {"order_count": 0})
+
+	def test_non_business_or_missing_user_returns_404(self):
+		self.client.force_authenticate(user=self.customer)
+		no_profile = User.objects.create_user(username="no_profile")
+		for user_id in (self.customer.pk, no_profile.pk, no_profile.pk + 100):
+			with self.subTest(user_id=user_id):
+				response = self.client.get(reverse("order-count", kwargs={"pk": user_id}))
+				self.assertEqual(response.status_code, 404)
+
+	@override_settings(DEBUG=False)
+	def test_unexpected_error_returns_500(self):
+		self.client.force_authenticate(user=self.customer)
+		self.client.raise_request_exception = False
+		with patch("coderr_app.api.views.Order.objects.filter", side_effect=RuntimeError("database failure")):
+			with self.assertLogs("django.request", level="ERROR"):
+				response = self.client.get(self.url)
+		self.assertEqual(response.status_code, 500)
 
 
 class ProfileViewTests(APITestCase):

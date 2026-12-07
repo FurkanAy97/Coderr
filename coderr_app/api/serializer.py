@@ -266,3 +266,6 @@ class OrderSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
         fields = "__all__"
+        
+class OrderCountSerializer(serializers.Serializer):
+        order_count = serializers.IntegerField()
