@@ -12,7 +12,7 @@ from django.contrib.auth import authenticate
 from django.shortcuts import get_object_or_404
 from .filters import OfferFilter
 from .pagination import OfferPagination
-from .permissions import IsBusinessProfile, OfferPermission
+from .permissions import IsBusinessProfile, IsReviewerOrReadOnly, OfferPermission
 from .serializer import (
     OfferDetailSerializer,
     OfferReadSerializer,
@@ -300,36 +300,46 @@ class OrderCountView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk=None):
-        business_profile = get_object_or_404(UserProfile, user_id=pk, user_type="business")
+        business_profile = get_object_or_404(
+            UserProfile, user_id=pk, user_type="business")
         order_count = Order.objects.filter(
             business_user=business_profile,
             status="in_progress",
         ).count()
         return Response({"order_count": order_count})
-    
+
+
 class CompletedOrderCountView(APIView):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk=None):
-        business_profile = get_object_or_404(UserProfile, user_id=pk, user_type="business")
+        business_profile = get_object_or_404(
+            UserProfile, user_id=pk, user_type="business")
         order_count = Order.objects.filter(
             business_user=business_profile,
             status="completed",
         ).count()
         return Response({"completed_order_count": order_count})
-    
-class ReviewViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
+
+
+class ReviewViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet, mixins.UpdateModelMixin, mixins.DestroyModelMixin):
     authentication_classes = [TokenAuthentication]
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsReviewerOrReadOnly]
     serializer_class = ReviewSerializer
-    http_method_names = ["get", "post"]
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     queryset = Review.objects.all()
-    
+
     def get_queryset(self):
-        user = self.request.user
-        profile = getattr(user, "profile", None)
-        if profile and profile.user_type == "business":
-            return Review.objects.filter(business_user.business_reviews=profile)
-        return Review.objects.none()
+        queryset = Review.objects.all()
+        business_user_id = self.request.query_params.get("business_user_id")
+        reviewer_id = self.request.query_params.get("reviewer_id")
+        if business_user_id:
+            queryset = queryset.filter(business_user__id=business_user_id)
+        if reviewer_id:
+            queryset = queryset.filter(reviewer__id=reviewer_id)
+        return queryset
+
+    def perform_create(self, serializer):
+        serializer.save(reviewer=self.request.user)
     

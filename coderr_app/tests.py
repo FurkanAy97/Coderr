@@ -8,7 +8,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from coderr_app.api.serializer import OfferSerializer, ReviewSerializer
-from coderr_app.models import Offer, OfferDetail, Order, UserProfile
+from coderr_app.models import Offer, OfferDetail, Order, Review, UserProfile
 
 
 class ReviewSerializerTests(APITestCase):
@@ -31,7 +31,7 @@ class ReviewSerializerTests(APITestCase):
 	def test_accepts_business_user(self):
 		serializer = self.serializer_for(self.business)
 		self.assertTrue(serializer.is_valid(), serializer.errors)
-		self.assertEqual(serializer.save().business_user, self.business)
+		self.assertEqual(serializer.save(reviewer=self.reviewer).business_user, self.business)
 
 	def test_rejects_customer_and_user_without_profile(self):
 		for user in (self.customer, self.no_profile):
@@ -42,6 +42,36 @@ class ReviewSerializerTests(APITestCase):
 					str(serializer.errors["business_user"][0]),
 					"only business users are allowed.",
 				)
+
+
+class ReviewPermissionTests(APITestCase):
+	def setUp(self):
+		self.reviewer = User.objects.create_user(username="nora")
+		self.other = User.objects.create_user(username="max")
+		self.business = User.objects.create_user(username="reviewed_business")
+		UserProfile.objects.create(user=self.business, user_type="business")
+		self.review = Review.objects.create(
+			business_user=self.business,
+			reviewer=self.reviewer,
+			rating=4,
+			description="Good",
+		)
+		self.url = reverse("reviews-detail", kwargs={"pk": self.review.pk})
+
+	def test_only_reviewer_can_update_or_delete(self):
+		self.client.force_authenticate(user=self.other)
+		self.assertEqual(self.client.patch(self.url, {"rating": 9}, format="json").status_code, 403)
+		self.assertEqual(self.client.delete(self.url).status_code, 403)
+		self.review.refresh_from_db()
+		self.assertEqual(self.review.rating, 4)
+
+	def test_reviewer_can_update_and_delete(self):
+		self.client.force_authenticate(user=self.reviewer)
+		response = self.client.patch(self.url, {"rating": 5}, format="json")
+		self.assertEqual(response.status_code, 200)
+		self.review.refresh_from_db()
+		self.assertEqual(self.review.rating, 5)
+		self.assertEqual(self.client.delete(self.url).status_code, 204)
 
 
 class OfferSerializerTests(APITestCase):
