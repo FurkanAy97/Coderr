@@ -1,7 +1,8 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import mixins, status, viewsets
 from rest_framework.authtoken.models import Token
-from rest_framework.filters import SearchFilter
+from rest_framework.exceptions import NotAuthenticated, PermissionDenied
+from rest_framework.filters import OrderingFilter, SearchFilter
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.authentication import TokenAuthentication
@@ -323,11 +324,19 @@ class CompletedOrderCountView(APIView):
         return Response({"completed_order_count": order_count})
 
 
-class ReviewViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet, mixins.UpdateModelMixin, mixins.DestroyModelMixin):
+class ReviewViewSet(
+    mixins.CreateModelMixin,
+    mixins.ListModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAuthenticated, IsReviewerOrReadOnly]
     serializer_class = ReviewSerializer
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+    filter_backends = [OrderingFilter]
+    ordering_fields = ["updated_at", "rating"]
     queryset = Review.objects.all()
 
     def get_queryset(self):
@@ -341,5 +350,12 @@ class ReviewViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, viewsets.Gen
         return queryset
 
     def perform_create(self, serializer):
+        profile = getattr(self.request.user, "profile", None)
+        if profile is None or profile.user_type != "customer":
+            raise NotAuthenticated("Only customers can create reviews.")
+        if Review.objects.filter(
+            business_user=serializer.validated_data["business_user"],
+            reviewer=self.request.user,
+        ).exists():
+            raise PermissionDenied("You have already reviewed this business user.")
         serializer.save(reviewer=self.request.user)
-    

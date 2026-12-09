@@ -279,6 +279,9 @@ class OrderCountSerializer(serializers.Serializer):
 class ReviewSerializer(serializers.ModelSerializer):
 
     def validate_business_user(self, value):
+        if self.instance is not None:
+            raise serializers.ValidationError(
+                "business_user cannot be changed.")
         profile = getattr(value, "profile", None)
         if profile is None or profile.user_type != "business":
             raise serializers.ValidationError(
