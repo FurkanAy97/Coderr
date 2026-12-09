@@ -8,12 +8,12 @@ from rest_framework.views import APIView
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from django.db.models import Q, Min
+from django.db.models import Avg, Q, Min
 from django.contrib.auth import authenticate
 from django.shortcuts import get_object_or_404
 from .filters import OfferFilter
 from .pagination import OfferPagination
-from .permissions import IsBusinessProfile, IsReviewerOrReadOnly, OfferPermission
+from .permissions import IsReviewerOrReadOnly, OfferPermission
 from .serializer import (
     OfferDetailSerializer,
     OfferReadSerializer,
@@ -275,13 +275,7 @@ class OrderViewSet(
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     def partial_update(self, request, pk=None, *args, **kwargs):
-        try:
-            order = Order.objects.get(pk=pk)
-        except Order.DoesNotExist:
-            return Response(
-                {"error": "Order not found"},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        order = self.get_object()
 
         if order.business_user.user != request.user:
             return Response(
@@ -359,3 +353,18 @@ class ReviewViewSet(
         ).exists():
             raise PermissionDenied("You have already reviewed this business user.")
         serializer.save(reviewer=self.request.user)
+
+
+class BaseInfoView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        average = Review.objects.aggregate(value=Avg("rating"))["value"]
+        return Response({
+            "review_count": Review.objects.count(),
+            "average_rating": round(average, 1) if average is not None else 0,
+            "business_profile_count": UserProfile.objects.filter(
+                user_type="business").count(),
+            "offer_count": Offer.objects.count(),
+        })

@@ -34,5 +34,5 @@ urlpatterns = [
     ),
     path("order-count/<int:pk>/", views.OrderCountView.as_view(), name="order-count"),
     path("completed-order-count/<int:pk>/", views.CompletedOrderCountView.as_view(), name="completed-order-count"),
+    path("base-info/", views.BaseInfoView.as_view(), name="base-info"),
 ]
-

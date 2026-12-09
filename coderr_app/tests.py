@@ -12,757 +12,916 @@ from coderr_app.models import Offer, OfferDetail, Order, Review, UserProfile
 
 
 class ReviewSerializerTests(APITestCase):
-	def setUp(self):
-		self.reviewer = User.objects.create_user(username="reviewer")
-		self.business = User.objects.create_user(username="review_business")
-		UserProfile.objects.create(user=self.business, user_type="business")
-		self.customer = User.objects.create_user(username="review_customer")
-		UserProfile.objects.create(user=self.customer, user_type="customer")
-		self.no_profile = User.objects.create_user(username="review_no_profile")
+    def setUp(self):
+        self.reviewer = User.objects.create_user(username="reviewer")
+        self.business = User.objects.create_user(username="review_business")
+        UserProfile.objects.create(user=self.business, user_type="business")
+        self.customer = User.objects.create_user(username="review_customer")
+        UserProfile.objects.create(user=self.customer, user_type="customer")
+        self.no_profile = User.objects.create_user(username="review_no_profile")
 
-	def serializer_for(self, user):
-		return ReviewSerializer(data={
-			"business_user": user.pk,
-			"reviewer": self.reviewer.pk,
-			"rating": 5,
-			"description": "Great work",
-		})
+    def serializer_for(self, user):
+        return ReviewSerializer(data={
+            "business_user": user.pk,
+            "reviewer": self.reviewer.pk,
+            "rating": 5,
+            "description": "Great work",
+        })
 
-	def test_accepts_business_user(self):
-		serializer = self.serializer_for(self.business)
-		self.assertTrue(serializer.is_valid(), serializer.errors)
-		self.assertEqual(serializer.save(reviewer=self.reviewer).business_user, self.business)
+    def test_accepts_business_user(self):
+        serializer = self.serializer_for(self.business)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertEqual(serializer.save(reviewer=self.reviewer).business_user, self.business)
 
-	def test_rejects_customer_and_user_without_profile(self):
-		for user in (self.customer, self.no_profile):
-			with self.subTest(user=user):
-				serializer = self.serializer_for(user)
-				self.assertFalse(serializer.is_valid())
-				self.assertEqual(
-					str(serializer.errors["business_user"][0]),
-					"only business users are allowed.",
-				)
+    def test_rejects_customer_and_user_without_profile(self):
+        for user in (self.customer, self.no_profile):
+            with self.subTest(user=user):
+                serializer = self.serializer_for(user)
+                self.assertFalse(serializer.is_valid())
+                self.assertEqual(
+                    str(serializer.errors["business_user"][0]),
+                    "only business users are allowed.",
+                )
 
 
 class ReviewPermissionTests(APITestCase):
-	def setUp(self):
-		self.reviewer = User.objects.create_user(username="nora")
-		self.other = User.objects.create_user(username="max")
-		self.business = User.objects.create_user(username="reviewed_business")
-		UserProfile.objects.create(user=self.business, user_type="business")
-		self.review = Review.objects.create(
-			business_user=self.business,
-			reviewer=self.reviewer,
-			rating=4,
-			description="Good",
-		)
-		self.url = reverse("reviews-detail", kwargs={"pk": self.review.pk})
+    def setUp(self):
+        self.reviewer = User.objects.create_user(username="nora")
+        self.other = User.objects.create_user(username="max")
+        self.business = User.objects.create_user(username="reviewed_business")
+        UserProfile.objects.create(user=self.business, user_type="business")
+        self.review = Review.objects.create(
+            business_user=self.business,
+            reviewer=self.reviewer,
+            rating=4,
+            description="Good",
+        )
+        self.url = reverse("reviews-detail", kwargs={"pk": self.review.pk})
 
-	def test_only_reviewer_can_update_or_delete(self):
-		self.client.force_authenticate(user=self.other)
-		self.assertEqual(self.client.patch(self.url, {"rating": 9}, format="json").status_code, 403)
-		self.assertEqual(self.client.delete(self.url).status_code, 403)
-		self.review.refresh_from_db()
-		self.assertEqual(self.review.rating, 4)
+    def test_only_reviewer_can_update_or_delete(self):
+        self.client.force_authenticate(user=self.other)
+        self.assertEqual(self.client.patch(self.url, {"rating": 9}, format="json").status_code, 403)
+        self.assertEqual(self.client.delete(self.url).status_code, 403)
+        self.review.refresh_from_db()
+        self.assertEqual(self.review.rating, 4)
 
-	def test_reviewer_can_update_and_delete(self):
-		self.client.force_authenticate(user=self.reviewer)
-		response = self.client.patch(self.url, {"rating": 5}, format="json")
-		self.assertEqual(response.status_code, 200)
-		self.review.refresh_from_db()
-		self.assertEqual(self.review.rating, 5)
-		self.assertEqual(self.client.delete(self.url).status_code, 204)
+    def test_reviewer_can_update_and_delete(self):
+        self.client.force_authenticate(user=self.reviewer)
+        response = self.client.patch(self.url, {"rating": 5}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.review.refresh_from_db()
+        self.assertEqual(self.review.rating, 5)
+        self.assertEqual(self.client.delete(self.url).status_code, 204)
 
 
 class OfferSerializerTests(APITestCase):
-	def setUp(self):
-		self.user = User.objects.create_user(
-			username="designer",
-			email="designer@example.com",
-			password="test-password",
-		)
-		self.profile = UserProfile.objects.create(
-			user=self.user,
-			user_type="business",
-			first_name="Dana",
-			last_name="Designer",
-		)
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="designer",
+            email="designer@example.com",
+            password="test-password",
+        )
+        self.profile = UserProfile.objects.create(
+            user=self.user,
+            user_type="business",
+            first_name="Dana",
+            last_name="Designer",
+        )
 
-	def test_creates_offer_with_three_details_and_calculated_minimums(self):
-		payload = {
-			"title": "Design-Paket",
-			"image": None,
-			"description": "Drei Design-Stufen",
-			"details": [
-				{
-					"title": "Basic",
-					"revisions": 2,
-					"delivery_time_in_days": 5,
-					"price": "100.00",
-					"features": ["Logo"],
-					"offer_type": "basic",
-				},
-				{
-					"title": "Standard",
-					"revisions": 5,
-					"delivery_time_in_days": 7,
-					"price": "200.00",
-					"features": ["Logo", "Briefpapier"],
-					"offer_type": "standard",
-				},
-				{
-					"title": "Premium",
-					"revisions": 10,
-					"delivery_time_in_days": 10,
-					"price": "500.00",
-					"features": ["Logo", "Flyer"],
-					"offer_type": "premium",
-				},
-			],
-		}
+    def test_creates_offer_with_three_details_and_calculated_minimums(self):
+        payload = {
+            "title": "Design-Paket",
+            "image": None,
+            "description": "Drei Design-Stufen",
+            "details": [
+                {
+                    "title": "Basic",
+                    "revisions": 2,
+                    "delivery_time_in_days": 5,
+                    "price": "100.00",
+                    "features": ["Logo"],
+                    "offer_type": "basic",
+                },
+                {
+                    "title": "Standard",
+                    "revisions": 5,
+                    "delivery_time_in_days": 7,
+                    "price": "200.00",
+                    "features": ["Logo", "Briefpapier"],
+                    "offer_type": "standard",
+                },
+                {
+                    "title": "Premium",
+                    "revisions": 10,
+                    "delivery_time_in_days": 10,
+                    "price": "500.00",
+                    "features": ["Logo", "Flyer"],
+                    "offer_type": "premium",
+                },
+            ],
+        }
 
-		serializer = OfferSerializer(data=payload)
-		self.assertTrue(serializer.is_valid(), serializer.errors)
-		offer = serializer.save(user_details=self.profile)
+        serializer = OfferSerializer(data=payload)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        offer = serializer.save(user_details=self.profile)
 
-		self.assertEqual(offer.details.count(), 3)
-		self.assertEqual(offer.min_price, Decimal("100.00"))
-		self.assertEqual(offer.min_delivery_time, 5)
-		self.assertEqual(serializer.data["user"], self.user.pk)
-		self.assertEqual(serializer.data["user_details"]["username"], "designer")
+        self.assertEqual(offer.details.count(), 3)
+        self.assertEqual(offer.min_price, Decimal("100.00"))
+        self.assertEqual(offer.min_delivery_time, 5)
+        self.assertEqual(serializer.data["user"], self.user.pk)
+        self.assertEqual(serializer.data["user_details"]["username"], "designer")
 
-	def test_rejects_offer_with_other_than_three_details(self):
-		serializer = OfferSerializer(
-			data={"title": "Unvollständiges Paket", "details": []}
-		)
+    def test_rejects_offer_with_other_than_three_details(self):
+        serializer = OfferSerializer(
+            data={"title": "Unvollständiges Paket", "details": []}
+        )
 
-		self.assertFalse(serializer.is_valid())
-		self.assertIn("details", serializer.errors)
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("details", serializer.errors)
 
 
 class OfferListViewSetTests(APITestCase):
-	def setUp(self):
-		self.user = User.objects.create_user(
-			username="business_owner",
-			email="owner@example.com",
-			password="test-password",
-		)
-		self.profile = UserProfile.objects.create(
-			user=self.user,
-			user_type="business",
-		)
-		self.cheaper_offer = self.create_offer(
-			"Logo Design",
-			[("basic", 100, 5), ("standard", 200, 7), ("premium", 500, 10)],
-		)
-		self.expensive_offer = self.create_offer(
-			"Website Design",
-			[("basic", 250, 4), ("standard", 400, 8), ("premium", 800, 12)],
-		)
-		self.url = reverse("offers-list")
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="business_owner",
+            email="owner@example.com",
+            password="test-password",
+        )
+        self.profile = UserProfile.objects.create(
+            user=self.user,
+            user_type="business",
+        )
+        self.cheaper_offer = self.create_offer(
+            "Logo Design",
+            [("basic", 100, 5), ("standard", 200, 7), ("premium", 500, 10)],
+        )
+        self.expensive_offer = self.create_offer(
+            "Website Design",
+            [("basic", 250, 4), ("standard", 400, 8), ("premium", 800, 12)],
+        )
+        self.url = reverse("offers-list")
 
-	def create_offer(self, title, detail_values):
-		offer = Offer.objects.create(
-			title=title,
-			description=f"Beschreibung für {title}",
-			user_details=self.profile,
-		)
-		OfferDetail.objects.bulk_create(
-			[
-				OfferDetail(
-					offer=offer,
-					title=offer_type.title(),
-					revisions=2,
-					delivery_time_in_days=delivery_time,
-					price=price,
-					features=["Design"],
-					offer_type=offer_type,
-				)
-				for offer_type, price, delivery_time in detail_values
-			]
-		)
-		return offer
+    def create_offer(self, title, detail_values):
+        offer = Offer.objects.create(
+            title=title,
+            description=f"Beschreibung für {title}",
+            user_details=self.profile,
+        )
+        OfferDetail.objects.bulk_create(
+            [
+                OfferDetail(
+                    offer=offer,
+                    title=offer_type.title(),
+                    revisions=2,
+                    delivery_time_in_days=delivery_time,
+                    price=price,
+                    features=["Design"],
+                    offer_type=offer_type,
+                )
+                for offer_type, price, delivery_time in detail_values
+            ]
+        )
+        return offer
 
-	def test_returns_paginated_offers_with_calculated_values(self):
-		response = self.client.get(self.url, {"page_size": 1})
+    def test_returns_paginated_offers_with_calculated_values(self):
+        response = self.client.get(self.url, {"page_size": 1})
 
-		self.assertEqual(response.status_code, 200)
-		self.assertEqual(response.data["count"], 2)
-		self.assertIsNotNone(response.data["next"])
-		self.assertEqual(len(response.data["results"]), 1)
-		self.assertEqual(response.data["results"][0]["title"], "Website Design")
-		self.assertEqual(response.data["results"][0]["min_price"], 250)
-		self.assertEqual(response.data["results"][0]["min_delivery_time"], 4)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 2)
+        self.assertIsNotNone(response.data["next"])
+        self.assertEqual(len(response.data["results"]), 1)
+        self.assertEqual(response.data["results"][0]["title"], "Website Design")
+        self.assertEqual(response.data["results"][0]["min_price"], 250)
+        self.assertEqual(response.data["results"][0]["min_delivery_time"], 4)
 
-	def test_offer_list_and_detail_contain_detail_links(self):
-		list_response = self.client.get(self.url)
-		detail_url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		detail_response = self.client.get(detail_url)
+    def test_offer_list_and_detail_contain_detail_links(self):
+        list_response = self.client.get(self.url)
+        detail_url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        detail_response = self.client.get(detail_url)
 
-		self.assertEqual(list_response.status_code, 200)
-		self.assertEqual(detail_response.status_code, 200)
-		list_offer = next(
-			offer for offer in list_response.data["results"]
-			if offer["id"] == self.expensive_offer.pk
-		)
-		expected = {
-			detail.pk: f"/offerdetails/{detail.pk}/"
-			for detail in self.expensive_offer.details.all()
-		}
-		for details in [list_offer["details"], detail_response.data["details"]]:
-			self.assertTrue(all(set(detail) == {"id", "url"} for detail in details))
-			self.assertEqual({detail["id"]: detail["url"] for detail in details}, expected)
+        self.assertEqual(list_response.status_code, 200)
+        self.assertEqual(detail_response.status_code, 200)
+        list_offer = next(
+            offer for offer in list_response.data["results"]
+            if offer["id"] == self.expensive_offer.pk
+        )
+        expected = {
+            detail.pk: f"/offerdetails/{detail.pk}/"
+            for detail in self.expensive_offer.details.all()
+        }
+        for details in [list_offer["details"], detail_response.data["details"]]:
+            self.assertTrue(all(set(detail) == {"id", "url"} for detail in details))
+            self.assertEqual({detail["id"]: detail["url"] for detail in details}, expected)
 
-	def test_filters_by_minimum_price_and_search_text(self):
-		response = self.client.get(
-			self.url,
-			{"min_price": "200", "search": "website"},
-		)
+    def test_filters_by_minimum_price_and_search_text(self):
+        response = self.client.get(
+            self.url,
+            {"min_price": "200", "search": "website"},
+        )
 
-		self.assertEqual(response.status_code, 200)
-		self.assertEqual(response.data["count"], 1)
-		self.assertEqual(response.data["results"][0]["title"], "Website Design")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["results"][0]["title"], "Website Design")
 
-	def test_orders_by_public_min_price_parameter(self):
-		response = self.client.get(self.url, {"ordering": "min_price"})
+    def test_orders_by_public_min_price_parameter(self):
+        response = self.client.get(self.url, {"ordering": "min_price"})
 
-		self.assertEqual(response.status_code, 200)
-		self.assertEqual(response.data["results"][0]["title"], "Logo Design")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["results"][0]["title"], "Logo Design")
 
-	def test_rejects_invalid_query_parameters(self):
-		response = self.client.get(self.url, {"creator_id": "abc"})
+    def test_rejects_invalid_query_parameters(self):
+        response = self.client.get(self.url, {"creator_id": "abc"})
 
-		self.assertEqual(response.status_code, 400)
-		self.assertIn("creator_id", response.data)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("creator_id", response.data)
 
-		response = self.client.get(self.url, {"page_size": "not-a-number"})
-		self.assertEqual(response.status_code, 400)
-		self.assertIn("page_size", response.data)
+        response = self.client.get(self.url, {"page_size": "not-a-number"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("page_size", response.data)
 
-	def test_post_requires_authentication(self):
-		response = self.client.post(self.url, self.offer_payload(), format="json")
-		self.assertEqual(response.status_code, 401)
+    def test_post_requires_authentication(self):
+        response = self.client.post(self.url, self.offer_payload(), format="json")
+        self.assertEqual(response.status_code, 401)
 
-	def test_customer_cannot_create_offer(self):
-		customer = User.objects.create_user(
-			username="customer_user",
-			email="customer@example.com",
-			password="test-password",
-		)
-		UserProfile.objects.create(user=customer, user_type="customer")
-		token = Token.objects.create(user=customer)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+    def test_customer_cannot_create_offer(self):
+        customer = User.objects.create_user(
+            username="customer_user",
+            email="customer@example.com",
+            password="test-password",
+        )
+        UserProfile.objects.create(user=customer, user_type="customer")
+        token = Token.objects.create(user=customer)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
 
-		response = self.client.post(self.url, self.offer_payload(), format="json")
-		self.assertEqual(response.status_code, 403)
+        response = self.client.post(self.url, self.offer_payload(), format="json")
+        self.assertEqual(response.status_code, 403)
 
-	def test_business_user_can_create_offer_with_three_details(self):
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+    def test_business_user_can_create_offer_with_three_details(self):
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
 
-		response = self.client.post(self.url, self.offer_payload(), format="json")
+        response = self.client.post(self.url, self.offer_payload(), format="json")
 
-		self.assertEqual(response.status_code, 201)
-		self.assertEqual(response.data["user"], self.user.pk)
-		self.assertEqual(len(response.data["details"]), 3)
-		self.assertEqual(Offer.objects.count(), 3)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["user"], self.user.pk)
+        self.assertEqual(len(response.data["details"]), 3)
+        self.assertEqual(Offer.objects.count(), 3)
 
-	def test_business_user_cannot_create_duplicate_offer_title(self):
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		payload = self.offer_payload()
+    def test_business_user_cannot_create_duplicate_offer_title(self):
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        payload = self.offer_payload()
 
-		first_response = self.client.post(self.url, payload, format="json")
-		second_response = self.client.post(self.url, payload, format="json")
+        first_response = self.client.post(self.url, payload, format="json")
+        second_response = self.client.post(self.url, payload, format="json")
 
-		self.assertEqual(first_response.status_code, 201)
-		self.assertEqual(second_response.status_code, 400)
-		self.assertIn("title", second_response.data)
-		self.assertEqual(Offer.objects.count(), 3)
+        self.assertEqual(first_response.status_code, 201)
+        self.assertEqual(second_response.status_code, 400)
+        self.assertIn("title", second_response.data)
+        self.assertEqual(Offer.objects.count(), 3)
 
-	def test_offer_detail_get_requires_authentication(self):
-		url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
+    def test_offer_detail_get_requires_authentication(self):
+        url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
 
-		self.assertEqual(self.client.get(url).status_code, 401)
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		response = self.client.get(url)
+        self.assertEqual(self.client.get(url).status_code, 401)
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        response = self.client.get(url)
 
-		self.assertEqual(response.status_code, 200)
-		self.assertEqual(response.data["id"], self.expensive_offer.pk)
-		self.assertEqual(response.data["title"], "Website Design")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["id"], self.expensive_offer.pk)
+        self.assertEqual(response.data["title"], "Website Design")
 
-	def test_offerdetail_get_requires_authentication(self):
-		offer_detail = self.expensive_offer.details.first()
-		url = reverse("offerdetails-detail", kwargs={"pk": offer_detail.pk})
+    def test_offerdetail_get_requires_authentication(self):
+        offer_detail = self.expensive_offer.details.first()
+        url = reverse("offerdetails-detail", kwargs={"pk": offer_detail.pk})
 
-		self.assertEqual(self.client.get(url).status_code, 401)
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		response = self.client.get(url)
+        self.assertEqual(self.client.get(url).status_code, 401)
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        response = self.client.get(url)
 
-		self.assertEqual(response.status_code, 200)
-		self.assertEqual(response.data["id"], offer_detail.pk)
-		self.assertEqual(response.data["offer_type"], "basic")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["id"], offer_detail.pk)
+        self.assertEqual(response.data["offer_type"], "basic")
 
-	def test_revisions_delivery_and_numeric_prices_in_offer_endpoints(self):
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		payload = self.offer_payload()
-		payload["details"][0].update(revisions=-1, delivery_time_in_days=1, price=120.50)
+    def test_revisions_delivery_and_numeric_prices_in_offer_endpoints(self):
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        payload = self.offer_payload()
+        payload["details"][0].update(revisions=-1, delivery_time_in_days=1, price=120.50)
 
-		response = self.client.post(self.url, payload, format="json")
+        response = self.client.post(self.url, payload, format="json")
 
-		self.assertEqual(response.status_code, 201)
-		basic = next(detail for detail in response.json()["details"] if detail["offer_type"] == "basic")
-		self.assertEqual(basic["revisions"], -1)
-		self.assertEqual(basic["delivery_time_in_days"], 1)
-		self.assertIsInstance(basic["price"], (int, float))
-		self.assertEqual(basic["price"], 120.5)
+        self.assertEqual(response.status_code, 201)
+        basic = next(detail for detail in response.json()["details"] if detail["offer_type"] == "basic")
+        self.assertEqual(basic["revisions"], -1)
+        self.assertEqual(basic["delivery_time_in_days"], 1)
+        self.assertIsInstance(basic["price"], (int, float))
+        self.assertEqual(basic["price"], 120.5)
 
-		detail_url = reverse("offerdetails-detail", kwargs={"pk": basic["id"]})
-		detail_response = self.client.get(detail_url)
-		self.assertEqual(detail_response.status_code, 200)
-		self.assertEqual(detail_response.json()["price"], 120.5)
-		self.assertIsInstance(detail_response.json()["price"], (int, float))
+        detail_url = reverse("offerdetails-detail", kwargs={"pk": basic["id"]})
+        detail_response = self.client.get(detail_url)
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertEqual(detail_response.json()["price"], 120.5)
+        self.assertIsInstance(detail_response.json()["price"], (int, float))
 
-		offer_url = reverse("offers-detail", kwargs={"pk": response.data["id"]})
-		patch_response = self.client.patch(
-			offer_url,
-			{"details": [{"offer_type": "standard", "revisions": -1, "price": "99.25"}]},
-			format="json",
-		)
-		self.assertEqual(patch_response.status_code, 200)
-		standard = next(detail for detail in patch_response.json()["details"] if detail["offer_type"] == "standard")
-		self.assertEqual(standard["revisions"], -1)
-		self.assertEqual(standard["price"], 99.25)
-		self.assertIsInstance(standard["price"], (int, float))
+        offer_url = reverse("offers-detail", kwargs={"pk": response.data["id"]})
+        patch_response = self.client.patch(
+            offer_url,
+            {"details": [{"offer_type": "standard", "revisions": -1, "price": "99.25"}]},
+            format="json",
+        )
+        self.assertEqual(patch_response.status_code, 200)
+        standard = next(detail for detail in patch_response.json()["details"] if detail["offer_type"] == "standard")
+        self.assertEqual(standard["revisions"], -1)
+        self.assertEqual(standard["price"], 99.25)
+        self.assertIsInstance(standard["price"], (int, float))
 
-	def test_rejects_revisions_below_minus_one_and_nonpositive_delivery(self):
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		offer_url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
+    def test_rejects_revisions_below_minus_one_and_nonpositive_delivery(self):
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        offer_url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
 
-		for field, value in [("revisions", -2), ("delivery_time_in_days", 0), ("delivery_time_in_days", -1)]:
-			with self.subTest(field=field, value=value):
-				payload = self.offer_payload()
-				payload["details"][0][field] = value
-				self.assertEqual(self.client.post(self.url, payload, format="json").status_code, 400)
-				self.assertEqual(
-					self.client.patch(
-						offer_url, {"details": [{"offer_type": "basic", field: value}]}, format="json"
-					).status_code,
-					400,
-				)
+        for field, value in [("revisions", -2), ("delivery_time_in_days", 0), ("delivery_time_in_days", -1)]:
+            with self.subTest(field=field, value=value):
+                payload = self.offer_payload()
+                payload["details"][0][field] = value
+                self.assertEqual(self.client.post(self.url, payload, format="json").status_code, 400)
+                self.assertEqual(
+                    self.client.patch(
+                        offer_url, {"details": [{"offer_type": "basic", field: value}]}, format="json"
+                    ).status_code,
+                    400,
+                )
 
-	def test_business_owner_can_patch_offer(self):
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
+    def test_business_owner_can_patch_offer(self):
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
 
-		response = self.client.patch(
-			url,
-			{"title": "Updated Website Design"},
-			format="json",
-		)
+        response = self.client.patch(
+            url,
+            {"title": "Updated Website Design"},
+            format="json",
+        )
 
-		self.assertEqual(response.status_code, 200)
-		self.expensive_offer.refresh_from_db()
-		self.assertEqual(self.expensive_offer.title, "Updated Website Design")
+        self.assertEqual(response.status_code, 200)
+        self.expensive_offer.refresh_from_db()
+        self.assertEqual(self.expensive_offer.title, "Updated Website Design")
 
-	def test_business_owner_can_patch_one_offer_detail_without_changing_others(self):
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
-		basic_detail = self.expensive_offer.details.get(offer_type="basic")
-		standard_detail = self.expensive_offer.details.get(offer_type="standard")
+    def test_business_owner_can_patch_one_offer_detail_without_changing_others(self):
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
+        basic_detail = self.expensive_offer.details.get(offer_type="basic")
+        standard_detail = self.expensive_offer.details.get(offer_type="standard")
 
-		response = self.client.patch(
-			url,
-			{"details": [{"offer_type": "basic", "price": "80.00"}]},
-			format="json",
-		)
+        response = self.client.patch(
+            url,
+            {"details": [{"offer_type": "basic", "price": "80.00"}]},
+            format="json",
+        )
 
-		self.assertEqual(response.status_code, 200)
-		self.assertEqual(len(response.data["details"]), 3)
-		self.assertEqual(response.data["min_price"], 80)
-		basic_detail.refresh_from_db()
-		standard_detail.refresh_from_db()
-		self.assertEqual(basic_detail.price, Decimal("80.00"))
-		self.assertEqual(standard_detail.price, Decimal("400.00"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["details"]), 3)
+        self.assertEqual(response.data["min_price"], 80)
+        basic_detail.refresh_from_db()
+        standard_detail.refresh_from_db()
+        self.assertEqual(basic_detail.price, Decimal("80.00"))
+        self.assertEqual(standard_detail.price, Decimal("400.00"))
 
-	def test_rejects_invalid_detail_type_updates(self):
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
-		self.expensive_offer.details.filter(offer_type="premium").delete()
-		invalid_details = [
-			[{"price": "80.00"}],
-			[{"id": self.expensive_offer.details.first().pk, "price": "80.00"}],
-			[{"offer_type": "premium", "price": "80.00"}],
-			[{"offer_type": "basic", "price": "80.00"}, {"offer_type": "basic", "price": "90.00"}],
-			[{"offer_type": "basic"}],
-		]
+    def test_rejects_invalid_detail_type_updates(self):
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
+        self.expensive_offer.details.filter(offer_type="premium").delete()
+        invalid_details = [
+            [{"price": "80.00"}],
+            [{"id": self.expensive_offer.details.first().pk, "price": "80.00"}],
+            [{"offer_type": "premium", "price": "80.00"}],
+            [{"offer_type": "basic", "price": "80.00"}, {"offer_type": "basic", "price": "90.00"}],
+            [{"offer_type": "basic"}],
+        ]
 
-		for details in invalid_details:
-			with self.subTest(details=details):
-				response = self.client.patch(url, {"details": details}, format="json")
-				self.assertEqual(response.status_code, 400)
-		self.assertEqual(self.expensive_offer.details.get(offer_type="basic").price, Decimal("250.00"))
+        for details in invalid_details:
+            with self.subTest(details=details):
+                response = self.client.patch(url, {"details": details}, format="json")
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.expensive_offer.details.get(offer_type="basic").price, Decimal("250.00"))
 
-	def test_rejects_ambiguous_existing_detail_type(self):
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
-		self.expensive_offer.details.filter(offer_type="standard").update(offer_type="basic")
+    def test_rejects_ambiguous_existing_detail_type(self):
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
+        self.expensive_offer.details.filter(offer_type="standard").update(offer_type="basic")
 
-		response = self.client.patch(
-			url, {"details": [{"offer_type": "basic", "price": "80.00"}]}, format="json"
-		)
+        response = self.client.patch(
+            url, {"details": [{"offer_type": "basic", "price": "80.00"}]}, format="json"
+        )
 
-		self.assertEqual(response.status_code, 400)
-		self.assertEqual(
-			set(self.expensive_offer.details.filter(offer_type="basic").values_list("price", flat=True)),
-			{Decimal("250.00"), Decimal("400.00")},
-		)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            set(self.expensive_offer.details.filter(offer_type="basic").values_list("price", flat=True)),
+            {Decimal("250.00"), Decimal("400.00")},
+        )
 
-	def test_rejects_creating_offer_with_duplicate_detail_types(self):
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		payload = self.offer_payload()
-		payload["details"][1]["offer_type"] = "basic"
+    def test_rejects_creating_offer_with_duplicate_detail_types(self):
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        payload = self.offer_payload()
+        payload["details"][1]["offer_type"] = "basic"
 
-		response = self.client.post(self.url, payload, format="json")
+        response = self.client.post(self.url, payload, format="json")
 
-		self.assertEqual(response.status_code, 400)
-		self.assertEqual(Offer.objects.count(), 2)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Offer.objects.count(), 2)
 
-	def test_other_business_cannot_patch_or_delete_offer(self):
-		other_user = User.objects.create_user(
-			username="other_business",
-			email="other@example.com",
-			password="test-password",
-		)
-		UserProfile.objects.create(user=other_user, user_type="business")
-		token = Token.objects.create(user=other_user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
+    def test_other_business_cannot_patch_or_delete_offer(self):
+        other_user = User.objects.create_user(
+            username="other_business",
+            email="other@example.com",
+            password="test-password",
+        )
+        UserProfile.objects.create(user=other_user, user_type="business")
+        token = Token.objects.create(user=other_user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
 
-		patch_response = self.client.patch(
-			url,
-			{"title": "Stolen Offer"},
-			format="json",
-		)
-		delete_response = self.client.delete(url)
+        patch_response = self.client.patch(
+            url,
+            {"title": "Stolen Offer"},
+            format="json",
+        )
+        delete_response = self.client.delete(url)
 
-		self.assertEqual(patch_response.status_code, 403)
-		self.assertEqual(delete_response.status_code, 403)
+        self.assertEqual(patch_response.status_code, 403)
+        self.assertEqual(delete_response.status_code, 403)
 
-	def test_business_owner_can_delete_offer_and_its_details(self):
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		offer_id = self.expensive_offer.pk
-		detail_ids = list(self.expensive_offer.details.values_list("pk", flat=True))
-		url = reverse("offers-detail", kwargs={"pk": offer_id})
+    def test_business_owner_can_delete_offer_and_its_details(self):
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        offer_id = self.expensive_offer.pk
+        detail_ids = list(self.expensive_offer.details.values_list("pk", flat=True))
+        url = reverse("offers-detail", kwargs={"pk": offer_id})
 
-		response = self.client.delete(url)
+        response = self.client.delete(url)
 
-		self.assertEqual(response.status_code, 204)
-		self.assertFalse(Offer.objects.filter(pk=offer_id).exists())
-		self.assertFalse(OfferDetail.objects.filter(pk__in=detail_ids).exists())
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Offer.objects.filter(pk=offer_id).exists())
+        self.assertFalse(OfferDetail.objects.filter(pk__in=detail_ids).exists())
 
-	def test_put_is_not_enabled(self):
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
+    def test_put_is_not_enabled(self):
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        url = reverse("offers-detail", kwargs={"pk": self.expensive_offer.pk})
 
-		response = self.client.put(url, {"title": "Replacement"}, format="json")
+        response = self.client.put(url, {"title": "Replacement"}, format="json")
 
-		self.assertEqual(response.status_code, 405)
+        self.assertEqual(response.status_code, 405)
 
-	def offer_payload(self):
-		return {
-			"title": "New Design Offer",
-			"image": None,
-			"description": "Design package",
-			"details": [
-				{
-					"title": "Basic",
-					"revisions": 2,
-					"delivery_time_in_days": 5,
-					"price": "100.00",
-					"features": ["Logo"],
-					"offer_type": "basic",
-				},
-				{
-					"title": "Standard",
-					"revisions": 5,
-					"delivery_time_in_days": 7,
-					"price": "200.00",
-					"features": ["Logo", "Briefpapier"],
-					"offer_type": "standard",
-				},
-				{
-					"title": "Premium",
-					"revisions": 10,
-					"delivery_time_in_days": 10,
-					"price": "500.00",
-					"features": ["Logo", "Flyer"],
-					"offer_type": "premium",
-				},
-			],
-		}
+    def offer_payload(self):
+        return {
+            "title": "New Design Offer",
+            "image": None,
+            "description": "Design package",
+            "details": [
+                {
+                    "title": "Basic",
+                    "revisions": 2,
+                    "delivery_time_in_days": 5,
+                    "price": "100.00",
+                    "features": ["Logo"],
+                    "offer_type": "basic",
+                },
+                {
+                    "title": "Standard",
+                    "revisions": 5,
+                    "delivery_time_in_days": 7,
+                    "price": "200.00",
+                    "features": ["Logo", "Briefpapier"],
+                    "offer_type": "standard",
+                },
+                {
+                    "title": "Premium",
+                    "revisions": 10,
+                    "delivery_time_in_days": 10,
+                    "price": "500.00",
+                    "features": ["Logo", "Flyer"],
+                    "offer_type": "premium",
+                },
+            ],
+        }
 
 
 class OrderCreateTests(APITestCase):
-	def setUp(self):
-		self.customer = User.objects.create_user(username="order_customer")
-		self.customer_profile = UserProfile.objects.create(user=self.customer, user_type="customer")
-		self.business = User.objects.create_user(username="order_business")
-		business_profile = UserProfile.objects.create(user=self.business, user_type="business")
-		offer = Offer.objects.create(title="Offer title", user_details=business_profile)
-		self.detail = OfferDetail.objects.create(
-			offer=offer,
-			title="Basic package",
-			revisions=-1,
-			delivery_time_in_days=5,
-			price=Decimal("125.50"),
-			features=["Logo"],
-			offer_type="basic",
-		)
-		self.url = reverse("orders-list")
+    def setUp(self):
+        self.customer = User.objects.create_user(username="order_customer")
+        self.customer_profile = UserProfile.objects.create(user=self.customer, user_type="customer")
+        self.business = User.objects.create_user(username="order_business")
+        business_profile = UserProfile.objects.create(user=self.business, user_type="business")
+        offer = Offer.objects.create(title="Offer title", user_details=business_profile)
+        self.detail = OfferDetail.objects.create(
+            offer=offer,
+            title="Basic package",
+            revisions=-1,
+            delivery_time_in_days=5,
+            price=Decimal("125.50"),
+            features=["Logo"],
+            offer_type="basic",
+        )
+        self.url = reverse("orders-list")
 
-	def authenticate(self, user):
-		token = Token.objects.create(user=user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+    def authenticate(self, user):
+        token = Token.objects.create(user=user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
 
-	def test_customer_creates_order_from_offer_detail(self):
-		self.authenticate(self.customer)
-		response = self.client.post(self.url, {"offer_detail_id": self.detail.pk}, format="json")
+    def test_customer_creates_order_from_offer_detail(self):
+        self.authenticate(self.customer)
+        response = self.client.post(self.url, {"offer_detail_id": self.detail.pk}, format="json")
 
-		self.assertEqual(response.status_code, 201)
-		order = Order.objects.get(pk=response.data["id"])
-		self.assertEqual(order.customer_user, self.customer_profile)
-		self.assertEqual(order.business_user.user, self.business)
-		self.assertEqual(order.title, "Basic package")
-		self.assertEqual(order.revisions, -1)
-		self.assertEqual(order.delivery_time_in_days, 5)
-		self.assertEqual(order.price, Decimal("125.50"))
-		self.assertEqual(order.features, ["Logo"])
-		self.assertEqual(order.offer_type, "basic")
-		self.assertEqual(order.status, "in_progress")
-		self.assertEqual(response.data["customer_user"], self.customer.pk)
-		self.assertEqual(response.data["business_user"], self.business.pk)
+        self.assertEqual(response.status_code, 201)
+        order = Order.objects.get(pk=response.data["id"])
+        self.assertEqual(order.customer_user, self.customer_profile)
+        self.assertEqual(order.business_user.user, self.business)
+        self.assertEqual(order.title, "Basic package")
+        self.assertEqual(order.revisions, -1)
+        self.assertEqual(order.delivery_time_in_days, 5)
+        self.assertEqual(order.price, Decimal("125.50"))
+        self.assertEqual(order.features, ["Logo"])
+        self.assertEqual(order.offer_type, "basic")
+        self.assertEqual(order.status, "in_progress")
+        self.assertEqual(response.data["customer_user"], self.customer.pk)
+        self.assertEqual(response.data["business_user"], self.business.pk)
 
-	def test_invalid_and_missing_detail_ids(self):
-		self.authenticate(self.customer)
-		for payload, expected_status in [
-			({}, 400),
-			({"offer_detail_id": "abc"}, 400),
-			({"offer_detail_id": 0}, 400),
-			({"offer_detail_id": 999999}, 404),
-		]:
-			with self.subTest(payload=payload):
-				response = self.client.post(self.url, payload, format="json")
-				self.assertEqual(response.status_code, expected_status)
-		self.assertFalse(Order.objects.exists())
+    def test_invalid_and_missing_detail_ids(self):
+        self.authenticate(self.customer)
+        for payload, expected_status in [
+                ({}, 400),
+                ({"offer_detail_id": "abc"}, 400),
+                ({"offer_detail_id": 0}, 400),
+                ({"offer_detail_id": 999999}, 404),
+        ]:
+            with self.subTest(payload=payload):
+                response = self.client.post(self.url, payload, format="json")
+                self.assertEqual(response.status_code, expected_status)
+        self.assertFalse(Order.objects.exists())
 
-	def test_only_authenticated_customers_can_create_orders(self):
-		payload = {"offer_detail_id": self.detail.pk}
-		self.assertEqual(self.client.post(self.url, payload, format="json").status_code, 401)
-		self.authenticate(self.business)
-		self.assertEqual(self.client.post(self.url, payload, format="json").status_code, 403)
-		self.assertFalse(Order.objects.exists())
+    def test_only_authenticated_customers_can_create_orders(self):
+        payload = {"offer_detail_id": self.detail.pk}
+        self.assertEqual(self.client.post(self.url, payload, format="json").status_code, 401)
+        self.authenticate(self.business)
+        self.assertEqual(self.client.post(self.url, payload, format="json").status_code, 403)
+        self.assertFalse(Order.objects.exists())
 
 
 class OrderUpdateTests(APITestCase):
-	def setUp(self):
-		self.customer = User.objects.create_user(username="order_customer")
-		customer_profile = UserProfile.objects.create(user=self.customer, user_type="customer")
-		self.business = User.objects.create_user(username="order_business")
-		business_profile = UserProfile.objects.create(user=self.business, user_type="business")
-		self.other_user = User.objects.create_user(username="other_customer")
-		UserProfile.objects.create(user=self.other_user, user_type="customer")
-		self.order = Order.objects.create(
-			customer_user=customer_profile,
-			business_user=business_profile,
-			title="Basic package",
-			revisions=2,
-			delivery_time_in_days=5,
-			price=Decimal("125.50"),
-			features=["Logo"],
-			offer_type="basic",
-		)
-		self.url = reverse("orders-detail", kwargs={"pk": self.order.pk})
+    def setUp(self):
+        self.customer = User.objects.create_user(username="order_customer")
+        customer_profile = UserProfile.objects.create(user=self.customer, user_type="customer")
+        self.business = User.objects.create_user(username="order_business")
+        business_profile = UserProfile.objects.create(user=self.business, user_type="business")
+        self.other_user = User.objects.create_user(username="other_customer")
+        UserProfile.objects.create(user=self.other_user, user_type="customer")
+        self.order = Order.objects.create(
+            customer_user=customer_profile,
+            business_user=business_profile,
+            title="Basic package",
+            revisions=2,
+            delivery_time_in_days=5,
+            price=Decimal("125.50"),
+            features=["Logo"],
+            offer_type="basic",
+        )
+        self.url = reverse("orders-detail", kwargs={"pk": self.order.pk})
 
-	def test_business_user_updates_status_only(self):
-		self.client.force_authenticate(user=self.business)
-		response = self.client.patch(
-			self.url, {"status": "completed", "title": "Changed"}, format="json"
-		)
+    def test_business_user_updates_status_only(self):
+        self.client.force_authenticate(user=self.business)
+        response = self.client.patch(
+            self.url, {"status": "completed", "title": "Changed"}, format="json"
+        )
 
-		self.assertEqual(response.status_code, 200)
-		self.order.refresh_from_db()
-		self.assertEqual(self.order.status, "completed")
-		self.assertEqual(self.order.title, "Basic package")
+        self.assertEqual(response.status_code, 200)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "completed")
+        self.assertEqual(self.order.title, "Basic package")
 
-	def test_customer_cannot_update_order(self):
-		self.client.force_authenticate(user=self.customer)
-		response = self.client.patch(self.url, {"status": "completed"}, format="json")
+    def test_customer_cannot_update_order(self):
+        self.client.force_authenticate(user=self.customer)
+        response = self.client.patch(self.url, {"status": "completed"}, format="json")
 
-		self.assertEqual(response.status_code, 403)
-		self.order.refresh_from_db()
-		self.assertEqual(self.order.status, "in_progress")
+        self.assertEqual(response.status_code, 403)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "in_progress")
 
-	def test_missing_or_unrelated_order_returns_404(self):
-		self.client.force_authenticate(user=self.other_user)
-		for url in [
-			self.url,
-			reverse("orders-detail", kwargs={"pk": self.order.pk + 1}),
-		]:
-			with self.subTest(url=url):
-				response = self.client.patch(url, {"status": "completed"}, format="json")
-				self.assertEqual(response.status_code, 404)
-				self.assertEqual(str(response.data["detail"]), "No Order matches the given query.")
-		self.order.refresh_from_db()
-		self.assertEqual(self.order.status, "in_progress")
+    def test_missing_or_unrelated_order_returns_404(self):
+        self.client.force_authenticate(user=self.other_user)
+        for url in [
+                self.url,
+                reverse("orders-detail", kwargs={"pk": self.order.pk + 1}),
+        ]:
+            with self.subTest(url=url):
+                response = self.client.patch(url, {"status": "completed"}, format="json")
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(str(response.data["detail"]), "No Order matches the given query.")
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "in_progress")
 
-	def test_business_user_cannot_set_invalid_status(self):
-		self.client.force_authenticate(user=self.business)
-		response = self.client.patch(self.url, {"status": "invalid"}, format="json")
+    def test_business_user_cannot_set_invalid_status(self):
+        self.client.force_authenticate(user=self.business)
+        response = self.client.patch(self.url, {"status": "invalid"}, format="json")
 
-		self.assertEqual(response.status_code, 400)
-		self.assertIn("status", response.data)
-		self.order.refresh_from_db()
-		self.assertEqual(self.order.status, "in_progress")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("status", response.data)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, "in_progress")
 
 
 class OrderCountViewTests(APITestCase):
-	def setUp(self):
-		self.customer = User.objects.create_user(username="count_customer")
-		self.customer_profile = UserProfile.objects.create(user=self.customer, user_type="customer")
-		self.business = User.objects.create_user(username="count_business")
-		self.business_profile = UserProfile.objects.create(user=self.business, user_type="business")
-		self.other_business = User.objects.create_user(username="other_business")
-		self.other_profile = UserProfile.objects.create(user=self.other_business, user_type="business")
-		self.url = reverse("order-count", kwargs={"pk": self.business.pk})
+    def setUp(self):
+        self.customer = User.objects.create_user(username="count_customer")
+        self.customer_profile = UserProfile.objects.create(user=self.customer, user_type="customer")
+        self.business = User.objects.create_user(username="count_business")
+        self.business_profile = UserProfile.objects.create(user=self.business, user_type="business")
+        self.other_business = User.objects.create_user(username="other_business")
+        self.other_profile = UserProfile.objects.create(user=self.other_business, user_type="business")
+        self.url = reverse("order-count", kwargs={"pk": self.business.pk})
 
-	def create_order(self, business_profile, order_status):
-		return Order.objects.create(
-			customer_user=self.customer_profile,
-			business_user=business_profile,
-			title="Basic package",
-			revisions=2,
-			delivery_time_in_days=5,
-			price=Decimal("125.50"),
-			features=["Logo"],
-			offer_type="basic",
-			status=order_status,
-		)
+    def create_order(self, business_profile, order_status):
+        return Order.objects.create(
+            customer_user=self.customer_profile,
+            business_user=business_profile,
+            title="Basic package",
+            revisions=2,
+            delivery_time_in_days=5,
+            price=Decimal("125.50"),
+            features=["Logo"],
+            offer_type="basic",
+            status=order_status,
+        )
 
-	def test_requires_authentication(self):
-		self.assertEqual(self.client.get(self.url).status_code, 401)
+    def test_requires_authentication(self):
+        self.assertEqual(self.client.get(self.url).status_code, 401)
 
-	def test_counts_only_in_progress_orders_for_business_user(self):
-		self.client.force_authenticate(user=self.customer)
-		self.create_order(self.business_profile, "in_progress")
-		self.create_order(self.business_profile, "in_progress")
-		self.create_order(self.business_profile, "completed")
-		self.create_order(self.business_profile, "cancelled")
-		self.create_order(self.other_profile, "in_progress")
+    def test_counts_only_in_progress_orders_for_business_user(self):
+        self.client.force_authenticate(user=self.customer)
+        self.create_order(self.business_profile, "in_progress")
+        self.create_order(self.business_profile, "in_progress")
+        self.create_order(self.business_profile, "completed")
+        self.create_order(self.business_profile, "cancelled")
+        self.create_order(self.other_profile, "in_progress")
 
-		response = self.client.get(self.url)
-		self.assertEqual(response.status_code, 200)
-		self.assertEqual(response.data, {"order_count": 2})
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {"order_count": 2})
 
-	def test_business_without_in_progress_orders_returns_zero(self):
-		self.client.force_authenticate(user=self.customer)
-		response = self.client.get(self.url)
-		self.assertEqual(response.status_code, 200)
-		self.assertEqual(response.data, {"order_count": 0})
+    def test_business_without_in_progress_orders_returns_zero(self):
+        self.client.force_authenticate(user=self.customer)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {"order_count": 0})
 
-		self.create_order(self.business_profile, "completed")
-		response = self.client.get(self.url)
-		self.assertEqual(response.status_code, 200)
-		self.assertEqual(response.data, {"order_count": 0})
+        self.create_order(self.business_profile, "completed")
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {"order_count": 0})
 
-	def test_non_business_or_missing_user_returns_404(self):
-		self.client.force_authenticate(user=self.customer)
-		no_profile = User.objects.create_user(username="no_profile")
-		for user_id in (self.customer.pk, no_profile.pk, no_profile.pk + 100):
-			with self.subTest(user_id=user_id):
-				response = self.client.get(reverse("order-count", kwargs={"pk": user_id}))
-				self.assertEqual(response.status_code, 404)
+    def test_non_business_or_missing_user_returns_404(self):
+        self.client.force_authenticate(user=self.customer)
+        no_profile = User.objects.create_user(username="no_profile")
+        for user_id in (self.customer.pk, no_profile.pk, no_profile.pk + 100):
+            with self.subTest(user_id=user_id):
+                response = self.client.get(reverse("order-count", kwargs={"pk": user_id}))
+                self.assertEqual(response.status_code, 404)
 
-	@override_settings(DEBUG=False)
-	def test_unexpected_error_returns_500(self):
-		self.client.force_authenticate(user=self.customer)
-		self.client.raise_request_exception = False
-		with patch("coderr_app.api.views.Order.objects.filter", side_effect=RuntimeError("database failure")):
-			with self.assertLogs("django.request", level="ERROR"):
-				response = self.client.get(self.url)
-		self.assertEqual(response.status_code, 500)
+    @override_settings(DEBUG=False)
+    def test_unexpected_error_returns_500(self):
+        self.client.force_authenticate(user=self.customer)
+        self.client.raise_request_exception = False
+        with patch("coderr_app.api.views.Order.objects.filter", side_effect=RuntimeError("database failure")):
+            with self.assertLogs("django.request", level="ERROR"):
+                response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 500)
 
 
 class ProfileViewTests(APITestCase):
-	def setUp(self):
-		self.user = User.objects.create_user(
-			username="customer",
-			email="customer@example.com",
-			password="test-password",
-		)
-		UserProfile.objects.create(
-			user=self.user,
-			user_type="customer",
-			first_name="Casey",
-		)
-		self.url = reverse("profile-detail", kwargs={"pk": self.user.pk})
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="customer",
+            email="customer@example.com",
+            password="test-password",
+        )
+        UserProfile.objects.create(
+            user=self.user,
+            user_type="customer",
+            first_name="Casey",
+        )
+        self.url = reverse("profile-detail", kwargs={"pk": self.user.pk})
 
-	def test_detail_requires_token_and_uses_user_id(self):
-		response = self.client.get(self.url)
-		self.assertEqual(response.status_code, 401)
+    def test_detail_requires_token_and_uses_user_id(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 401)
 
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
-		response = self.client.get(self.url)
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        response = self.client.get(self.url)
 
-		self.assertEqual(response.status_code, 200)
-		self.assertEqual(response.data["user"], self.user.pk)
-		self.assertEqual(response.data["type"], "customer")
-		self.assertEqual(response.data["first_name"], "Casey")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["user"], self.user.pk)
+        self.assertEqual(response.data["type"], "customer")
+        self.assertEqual(response.data["first_name"], "Casey")
 
-	def test_partial_update_forbidden_for_user_without_profile(self):
-		other_user = User.objects.create_user(
-			username="other",
-			email="other@example.com",
-			password="test-password",
-		)
-		token = Token.objects.create(user=other_user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+    def test_partial_update_forbidden_for_user_without_profile(self):
+        other_user = User.objects.create_user(
+            username="other",
+            email="other@example.com",
+            password="test-password",
+        )
+        token = Token.objects.create(user=other_user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
 
-		response = self.client.patch(self.url, {"first_name": "Changed"})
+        response = self.client.patch(self.url, {"first_name": "Changed"})
 
-		self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 403)
 
-	def test_profile_list_routes_and_removed_plural_routes(self):
-		business = User.objects.create_user(username="business", password="test-password")
-		UserProfile.objects.create(user=business, user_type="business")
-		token = Token.objects.create(user=self.user)
-		self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+    def test_profile_list_routes_and_removed_plural_routes(self):
+        business = User.objects.create_user(username="business", password="test-password")
+        UserProfile.objects.create(user=business, user_type="business")
+        token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
 
-		for url, expected_user in [
-			("/api/profiles/business/", business),
-			("/api/profiles/customer/", self.user),
-		]:
-			with self.subTest(url=url):
-				response = self.client.get(url)
-				self.assertEqual(response.status_code, 200)
-				self.assertEqual([profile["user"] for profile in response.data], [expected_user.pk])
-				self.assertEqual(self.client.patch(url, {}).status_code, 405)
+        for url, expected_user in [
+                ("/api/profiles/business/", business),
+                ("/api/profiles/customer/", self.user),
+        ]:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual([profile["user"] for profile in response.data], [expected_user.pk])
+                self.assertEqual(self.client.patch(url, {}).status_code, 405)
 
-		for url in ["/api/profiles/", f"/api/profiles/{self.user.pk}/"]:
-			with self.subTest(url=url):
-				self.assertEqual(self.client.get(url).status_code, 404)
-				self.assertEqual(self.client.patch(url, {}).status_code, 404)
+        for url in ["/api/profiles/", f"/api/profiles/{self.user.pk}/"]:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 404)
+                self.assertEqual(self.client.patch(url, {}).status_code, 404)
+
+
+class ReviewEndpointTests(APITestCase):
+    def setUp(self):
+        self.business = User.objects.create_user(username="rev_business")
+        self.business_profile = UserProfile.objects.create(user=self.business, user_type="business")
+        self.customer = User.objects.create_user(username="rev_customer")
+        UserProfile.objects.create(user=self.customer, user_type="customer")
+        self.other_customer = User.objects.create_user(username="rev_other_customer")
+        UserProfile.objects.create(user=self.other_customer, user_type="customer")
+        self.tokens = {
+            user: Token.objects.create(user=user)
+            for user in (self.business, self.customer, self.other_customer)
+        }
+        self.list_url = reverse("reviews-list")
+
+    def authenticate(self, user):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {self.tokens[user].key}")
+
+    def create_review(self, reviewer, business=None, rating=4):
+        return Review.objects.create(
+            business_user=business or self.business,
+            reviewer=reviewer,
+            rating=rating,
+            description="Solid work",
+        )
+
+    def detail_url(self, review):
+        return reverse("reviews-detail", kwargs={"pk": review.pk})
+
+    def test_list_returns_200_for_authenticated_user(self):
+        self.authenticate(self.customer)
+        self.assertEqual(self.client.get(self.list_url).status_code, 200)
+
+    def test_list_returns_401_without_token(self):
+        self.assertEqual(self.client.get(self.list_url).status_code, 401)
+
+    def test_list_filters_by_business_user_id(self):
+        other_business = User.objects.create_user(username="rev_other_business")
+        UserProfile.objects.create(user=other_business, user_type="business")
+        wanted = self.create_review(self.customer)
+        self.create_review(self.customer, business=other_business)
+        self.authenticate(self.customer)
+
+        response = self.client.get(self.list_url, {"business_user_id": self.business.pk})
+
+        self.assertEqual([review["id"] for review in response.data], [wanted.pk])
+
+    def test_customer_creates_review_with_201(self):
+        self.authenticate(self.customer)
+        payload = {"business_user": self.business.pk, "rating": 5, "description": "Great"}
+
+        response = self.client.post(self.list_url, payload, format="json")
+
+        self.assertEqual(response.status_code, 201)
+
+    def test_created_review_uses_logged_in_user_as_reviewer(self):
+        self.authenticate(self.customer)
+        payload = {"business_user": self.business.pk, "rating": 5, "description": "Great"}
+
+        response = self.client.post(self.list_url, payload, format="json")
+
+        self.assertEqual(response.data["reviewer"], self.customer.pk)
+
+    def test_business_user_cannot_create_review(self):
+        self.authenticate(self.business)
+        payload = {"business_user": self.business.pk, "rating": 5, "description": "Great"}
+
+        response = self.client.post(self.list_url, payload, format="json")
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_duplicate_review_returns_403(self):
+        self.create_review(self.customer)
+        self.authenticate(self.customer)
+        payload = {"business_user": self.business.pk, "rating": 3, "description": "Again"}
+
+        response = self.client.post(self.list_url, payload, format="json")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_creator_updates_rating_with_200(self):
+        review = self.create_review(self.customer)
+        self.authenticate(self.customer)
+
+        response = self.client.patch(self.detail_url(review), {"rating": 2}, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["rating"], 2)
+
+    def test_other_user_cannot_update_review(self):
+        review = self.create_review(self.customer)
+        self.authenticate(self.other_customer)
+
+        response = self.client.patch(self.detail_url(review), {"rating": 1}, format="json")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_business_user_cannot_be_changed(self):
+        review = self.create_review(self.customer)
+        other_business = User.objects.create_user(username="rev_new_business")
+        UserProfile.objects.create(user=other_business, user_type="business")
+        self.authenticate(self.customer)
+
+        response = self.client.patch(
+            self.detail_url(review), {"business_user": other_business.pk}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_creator_deletes_review_with_204(self):
+        review = self.create_review(self.customer)
+        self.authenticate(self.customer)
+
+        self.assertEqual(self.client.delete(self.detail_url(review)).status_code, 204)
+
+    def test_other_user_cannot_delete_review(self):
+        review = self.create_review(self.customer)
+        self.authenticate(self.other_customer)
+
+        self.assertEqual(self.client.delete(self.detail_url(review)).status_code, 403)
+
+
+class BaseInfoViewTests(APITestCase):
+    def setUp(self):
+        self.business = User.objects.create_user(username="info_business")
+        self.business_profile = UserProfile.objects.create(user=self.business, user_type="business")
+        self.customer = User.objects.create_user(username="info_customer")
+        UserProfile.objects.create(user=self.customer, user_type="customer")
+        self.other_customer = User.objects.create_user(username="info_other_customer")
+        UserProfile.objects.create(user=self.other_customer, user_type="customer")
+        self.url = reverse("base-info")
+
+    def test_returns_200_without_token(self):
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    def test_returns_counts_and_rounded_average(self):
+        for reviewer, rating in ((self.customer, 5), (self.other_customer, 4)):
+            Review.objects.create(
+                business_user=self.business, reviewer=reviewer, rating=rating, description="ok"
+            )
+        third = User.objects.create_user(username="info_third_customer")
+        Review.objects.create(business_user=self.business, reviewer=third, rating=4, description="ok")
+        Offer.objects.create(title="Offer", user_details=self.business_profile)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(
+            response.data,
+            {
+                "review_count": 3,
+                "average_rating": 4.3,
+                "business_profile_count": 1,
+                "offer_count": 1,
+            },
+        )
+
+    def test_average_rating_is_zero_without_reviews(self):
+        self.assertEqual(self.client.get(self.url).data["average_rating"], 0)
