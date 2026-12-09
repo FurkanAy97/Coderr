@@ -21,6 +21,7 @@ cd Coderr
 python -m venv env
 .\env\Scripts\Activate.ps1
 pip install -r requirements.txt
+Copy-Item .env.example .env   # then set SECRET_KEY in .env
 python manage.py migrate
 python manage.py createsuperuser
 python manage.py runserver

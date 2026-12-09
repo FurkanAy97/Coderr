@@ -3,3 +3,4 @@ django-cors-headers==4.9.0
 django-filter==26.1
 djangorestframework==3.18.1
 Pillow==12.3.0
+python-dotenv==1.2.4
