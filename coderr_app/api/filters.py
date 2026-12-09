@@ -5,10 +5,14 @@ from coderr_app.models import Offer
 
 
 class IntegerFilter(django_filters.Filter):
+    """Filter that validates its value as an integer."""
+
     field_class = forms.IntegerField
 
 
 class OfferFilter(django_filters.FilterSet):
+    """Filter and order offers by creator, price and delivery time."""
+
     creator_id = IntegerFilter(field_name="user_details__user_id", min_value=1)
     min_price = django_filters.NumberFilter(
         field_name="_min_price",

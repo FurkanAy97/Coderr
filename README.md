@@ -10,6 +10,7 @@ customers order them and review business users.
 - Django REST Framework 3.18.1
 - django-filter 26.1
 - django-cors-headers 4.9.0
+- python-dotenv 1.2.4 (loads `SECRET_KEY` and `DEBUG` from `.env`)
 - Pillow 12.3.0
 - SQLite (default database)
 
@@ -43,6 +44,15 @@ with every protected request:
 ```
 Authorization: Token <token>
 ```
+
+## Notes
+
+- **Guest users:** The frontend's guest logins (customer `cus` and business
+  `bus`) are normal users. They must be registered first via
+  `registration/` before they can log in.
+- **Uploaded files are not served:** Profile files and offer images are
+  stored in `user_files/` and `offers/`, but `MEDIA_URL` is not configured,
+  so the files are not reachable through the API.
 
 ## Endpoints
 
