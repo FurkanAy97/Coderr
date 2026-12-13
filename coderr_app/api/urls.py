@@ -12,6 +12,7 @@ class APIRouter(DefaultRouter):
         api_root_dict = {
             "offers": "offers-list",
             "offerdetails": "offerdetails-list",
+            "orders": "orders-list",
         }
         list_name = self.routes[0].name
         for prefix, _, basename in self.registry:
@@ -20,21 +21,10 @@ class APIRouter(DefaultRouter):
 
 
 router = APIRouter()
-router.register(r"orders", views.OrderViewSet, basename="orders")
 router.register(r"reviews", views.ReviewViewSet, basename="reviews")
 
 
 urlpatterns = [
     path("", include(router.urls)),
-    path(
-        "order-count/<int:pk>/",
-        views.OrderCountView.as_view(),
-        name="order-count",
-    ),
-    path(
-        "completed-order-count/<int:pk>/",
-        views.CompletedOrderCountView.as_view(),
-        name="completed-order-count",
-    ),
     path("base-info/", views.BaseInfoView.as_view(), name="base-info"),
 ]
