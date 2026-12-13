@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'profiles_app',
     'offers_app',
     'orders_app',
+    'reviews_app',
     'coderr_app',
     'rest_framework',
     'rest_framework.authtoken',
