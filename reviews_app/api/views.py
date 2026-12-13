@@ -1,0 +1,50 @@
+from rest_framework import mixins, viewsets
+from rest_framework.authentication import TokenAuthentication
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.filters import OrderingFilter
+from rest_framework.permissions import IsAuthenticated
+
+from reviews_app.models import Review
+
+from .permissions import IsCustomerToCreate, IsReviewerOrReadOnly
+from .serializers import ReviewSerializer
+
+
+class ReviewViewSet(
+    mixins.CreateModelMixin,
+    mixins.ListModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """Create, list, update and delete reviews."""
+
+    authentication_classes = [TokenAuthentication]
+    permission_classes = [
+        IsAuthenticated, IsCustomerToCreate, IsReviewerOrReadOnly]
+    serializer_class = ReviewSerializer
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+    filter_backends = [OrderingFilter]
+    ordering_fields = ["updated_at", "rating"]
+    queryset = Review.objects.all()
+
+    def get_queryset(self):
+        """Filter reviews by business_user_id and reviewer_id."""
+        queryset = Review.objects.all()
+        business_user_id = self.request.query_params.get("business_user_id")
+        reviewer_id = self.request.query_params.get("reviewer_id")
+        if business_user_id:
+            queryset = queryset.filter(business_user__id=business_user_id)
+        if reviewer_id:
+            queryset = queryset.filter(reviewer__id=reviewer_id)
+        return queryset
+
+    def perform_create(self, serializer):
+        """Let customers review a business user once."""
+        if Review.objects.filter(
+            business_user=serializer.validated_data["business_user"],
+            reviewer=self.request.user,
+        ).exists():
+            raise PermissionDenied(
+                "You have already reviewed this business user.")
+        serializer.save(reviewer=self.request.user)
