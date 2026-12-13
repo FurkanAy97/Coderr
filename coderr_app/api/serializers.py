@@ -2,7 +2,8 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from rest_framework import serializers
 
-from coderr_app.models import Offer, OfferDetail, Order, Review, UserProfile
+from coderr_app.models import Offer, OfferDetail, Order, Review
+from profiles_app.models import UserProfile
 
 
 class RegistrationSerializer(serializers.Serializer):
