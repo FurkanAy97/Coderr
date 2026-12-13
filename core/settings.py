@@ -47,7 +47,7 @@ INSTALLED_APPS = [
     'offers_app',
     'orders_app',
     'reviews_app',
-    'coderr_app',
+    'base_info_app',
     'rest_framework',
     'rest_framework.authtoken',
     'django_filters',
