@@ -33,8 +33,22 @@ The API is then available at `http://127.0.0.1:8000/api/`.
 ## Run tests
 
 ```powershell
-python manage.py test coderr_app
+python manage.py test
 ```
+
+## Project structure
+
+| App | Responsibility |
+|-----|----------------|
+| `auth_app` | Registration and login |
+| `profiles_app` | User profiles |
+| `offers_app` | Offers and offer details |
+| `orders_app` | Orders and order counts |
+| `reviews_app` | Reviews |
+| `base_info_app` | Platform statistics |
+
+Dependency direction is `profiles_app <- offers_app <- orders_app`;
+`reviews_app` and `base_info_app` are independent of each other.
 
 ## Authentication
 
