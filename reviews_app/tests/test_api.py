@@ -178,7 +178,7 @@ class ReviewEndpointTests(APITestCase):
         self.assertEqual(response.data["reviewer"], self.customer.pk)
 
     def test_business_user_cannot_create_review(self):
-        """A business user creating a review gets 401."""
+        """A business user creating a review gets 403."""
         self.authenticate(self.business)
         payload = {
             "business_user": self.business.pk,
@@ -187,7 +187,32 @@ class ReviewEndpointTests(APITestCase):
 
         response = self.client.post(self.list_url, payload, format="json")
 
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.data["detail"],
+                         "Only customers can create reviews.")
+        self.assertFalse(Review.objects.exists())
+
+    def test_anonymous_cannot_create_review(self):
+        """An anonymous user creating a review gets 401."""
+        response = self.client.post(self.list_url, {
+            "business_user": self.business.pk,
+            "rating": 5,
+            "description": "Great",
+        }, format="json")
+
         self.assertEqual(response.status_code, 401)
+        self.assertFalse(Review.objects.exists())
+
+    def test_user_without_profile_cannot_create_review(self):
+        """A user without a profile can read but cannot create reviews."""
+        user = User.objects.create_user(username="no_profile")
+        self.client.force_authenticate(user=user)
+        self.assertEqual(self.client.get(self.list_url).status_code, 200)
+
+        response = self.client.post(self.list_url, {}, format="json")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Review.objects.exists())
 
     def test_duplicate_review_returns_403(self):
         """A second review of the same business returns 403."""
