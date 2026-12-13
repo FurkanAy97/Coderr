@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'auth_app',
     'profiles_app',
+    'offers_app',
     'coderr_app',
     'rest_framework',
     'rest_framework.authtoken',

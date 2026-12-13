@@ -1,7 +1,7 @@
 import django_filters
 from django import forms
 
-from coderr_app.models import Offer
+from offers_app.models import Offer
 
 
 class IntegerFilter(django_filters.Filter):
