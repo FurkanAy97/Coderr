@@ -17,11 +17,6 @@ router.register(r"reviews", views.ReviewViewSet, basename="reviews")
 urlpatterns = [
     path("", include(router.urls)),
     path(
-        "registration/",
-        views.RegistrationView.as_view(),
-        name="registration"),
-    path("login/", views.LoginView.as_view(), name="login"),
-    path(
         "order-count/<int:pk>/",
         views.OrderCountView.as_view(),
         name="order-count",
